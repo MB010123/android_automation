@@ -191,6 +191,7 @@ def test_pixel_uses_device_info_intent():
     joined = " ".join(" ".join(args) for _s, args in runner.calls)
     assert PIXEL_DEVICE_INFO_INTENT in joined
     assert "--activity-clear-task" in joined
+    assert "input swipe 540 1560 540 1080" in joined
     assert "android.settings.SETTINGS" not in joined
     assert "uiautomator dump" not in joined
     assert "input tap" not in joined

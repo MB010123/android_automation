@@ -512,7 +512,7 @@ class _ScreenshotFarm:
         )
 
 
-def test_about_phone_saves_first_screenshot_and_reuses_it(tmp_path: Path):
+def test_about_phone_always_takes_a_live_screenshot(tmp_path: Path):
     farm = _ScreenshotFarm()
     svc, *_ = _farm_svc(tmp_path, farm=farm)
     first = svc.about_phone_screenshot(4)
@@ -522,11 +522,11 @@ def test_about_phone_saves_first_screenshot_and_reuses_it(tmp_path: Path):
     assert len(farm.tasks) == 1
     second = svc.about_phone_screenshot(4)
     assert second.http_status == 200
-    assert second.body["cached"] is True
+    assert second.body["cached"] is False
     assert second.body["image_base64"] == SAVED_IMAGE
     assert second.body["slot_id"] == 4
     assert second.body["serial"] == "SER-4"
-    assert len(farm.tasks) == 1
+    assert len(farm.tasks) == 2
 
 
 def test_about_phone_captures_when_slot_has_no_saved_photo(tmp_path: Path):
