@@ -22,8 +22,8 @@ RE_ADMIN_PHONES = re.compile(r"^/admin/phones$")
 RE_ADMIN_OVERVIEW = re.compile(r"^/admin/overview$")
 RE_DEVICES_LIST = re.compile(r"^/devices$")
 RE_FARM_AVAILABLE = re.compile(r"^/farm/slots/available$")
-RE_FARM_ASSIGN = re.compile(r"^/farm/slots/(\d{1,2})/assign$")
-RE_FARM_AUTO_CLEANUP = re.compile(r"^/farm/slots/(\d{1,2})/auto-cleanup$")
+RE_FARM_ASSIGN = re.compile(r"^/farm/slots/(\d{1,3})/assign$")
+RE_FARM_AUTO_CLEANUP = re.compile(r"^/farm/slots/(\d{1,3})/auto-cleanup$")
 RE_AUTH_SIGNUP = re.compile(r"^/auth/signup$")
 RE_AUTH_LOGIN = re.compile(r"^/auth/login$")
 RE_AUTH_LOGOUT = re.compile(r"^/auth/logout$")
@@ -45,14 +45,14 @@ RE_RELEASE_STREAM = re.compile(rf"^/rentals/({_UUID})/release-stream$")
 RE_ESIM_UPLOAD = re.compile(rf"^/rentals/({_UUID})/esim/upload$")
 RE_RENTAL_END = re.compile(rf"^/rentals/({_UUID})/end$")
 RE_RENTAL_CANCEL = re.compile(rf"^/rentals/({_UUID})/cancel$")
-RE_FARM_CLEANUP_VERIFIED = re.compile(r"^/farm/slots/(\d{1,2})/cleanup-verified$")
+RE_FARM_CLEANUP_VERIFIED = re.compile(r"^/farm/slots/(\d{1,3})/cleanup-verified$")
 RE_FARM_ACCESS_MODE = re.compile(r"^/farm/access-mode$")
 RE_FARM_SLOT_OP = re.compile(
-    r"^/farm/slots/(\d{1,2})/"
+    r"^/farm/slots/(\d{1,3})/"
     r"(reboot|airplane-mode|about-phone-screenshot|disable-rental|enable-rental|force-available|clean|access-mode|screen-guidance)$"
 )
-RE_DEVICES_AIRPLANE = re.compile(r"^/devices/(\d{1,2})/airplane-mode$")
-# Admin live view. The device reference may be a farm bay number (1–32), a
+RE_DEVICES_AIRPLANE = re.compile(r"^/devices/(\d{1,3})/airplane-mode$")
+# Admin live view. The device reference may be a farm bay number (1–MAX_FARM_SLOT_ID), a
 # slot public UUID (Supabase public.slots id), or an ADB serial; the admin
 # service resolves it. Separate from customer /rentals/.../remote-access.
 _DEVICE_REF = r"[0-9a-zA-Z\-]{1,64}"

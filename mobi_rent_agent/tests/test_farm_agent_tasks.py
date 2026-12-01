@@ -97,7 +97,7 @@ def test_parse_accepts_slot_21():
 def test_parse_rejects_slot_above_max():
     with pytest.raises(ValueError, match="out of range"):
         parse_farm_task_body(
-            {"job_id": "j33", "type": "device_display_size", "farm_slot_id": 33, "payload": {}}
+            {"job_id": "j501", "type": "device_display_size", "farm_slot_id": 501, "payload": {}}
         )
 
 

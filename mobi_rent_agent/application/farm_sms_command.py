@@ -15,7 +15,7 @@ from infrastructure.slot_msisdn_map import load_slot_msisdn_map
 logger = logging.getLogger("farm_agent.sms_command")
 
 MAX_BODY_LEN = 1600
-SLOT_ID_RE = re.compile(r"^(?:slot-(\d{1,2})|(\d{1,2}))$")
+SLOT_ID_RE = re.compile(r"^(?:slot-(\d{1,3})|(\d{1,3}))$")
 
 
 @dataclass

@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from domain.farm import (
     EXPECTED_PRODUCTION_SLOT_COUNT,
     ISOLATED_PROTOTYPE_SERIALS,
+    MAX_FARM_SLOT_ID,
     SmsRetryPolicy,
 )
 from infrastructure.slot_public_id import farm_slot_for_public_id, public_id_for_farm_slot
@@ -46,6 +47,16 @@ def test_public_id_covers_slot_21():
     slot21 = public_id_for_farm_slot(21)
     assert farm_slot_for_public_id(slot21) == 21
     assert public_id_for_farm_slot(1) != slot21
+
+
+def test_public_id_covers_second_box_and_cap():
+    assert MAX_FARM_SLOT_ID == 500
+    slot40 = public_id_for_farm_slot(40)
+    slot500 = public_id_for_farm_slot(500)
+    assert farm_slot_for_public_id(slot40) == 40
+    assert farm_slot_for_public_id(slot500) == 500
+    with pytest.raises(ValueError, match="out of range"):
+        public_id_for_farm_slot(501)
 
 
 def test_missing_device_in_slot_map():

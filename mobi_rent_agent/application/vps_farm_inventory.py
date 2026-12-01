@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-from domain.farm import ALLOWED_FARM_SLOT_IDS
+from domain.farm import ALLOWED_FARM_SLOT_IDS, MAX_FARM_SLOT_ID
 
 FARM_AGENT_UNAVAILABLE_ERRORS = frozenset(
     {
@@ -70,7 +70,7 @@ def mapped_farm_slots(farm: dict[str, Any]) -> frozenset[int]:
             bay = int(item)
         except (TypeError, ValueError):
             continue
-        if bay >= 1:
+        if 1 <= bay <= MAX_FARM_SLOT_ID:
             bays.add(bay)
     return frozenset(bays)
 
@@ -85,6 +85,6 @@ def offline_farm_slots(farm: dict[str, Any]) -> frozenset[int]:
             bay = int(item)
         except (TypeError, ValueError):
             continue
-        if bay >= 1:
+        if 1 <= bay <= MAX_FARM_SLOT_ID:
             bays.add(bay)
     return frozenset(bays)

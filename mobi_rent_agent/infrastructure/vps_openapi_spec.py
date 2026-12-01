@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from domain.farm import MAX_FARM_SLOT_ID
+
 OPENAPI_VERSION = "3.0.3"
 API_TITLE = "Mobi-Rent VPS Backend API"
 API_VERSION = "1.0.0"
@@ -50,7 +52,7 @@ def build_vps_openapi_document(*, voidfix_webhook_path: str = "/voidfix/inbound"
                 "name": "Admin live access",
                 "description": (
                     "Administrator live view/control by device reference: farm bay number "
-                    "(1–32), slot public UUID, or ADB serial. "
+                    f"(1–{MAX_FARM_SLOT_ID}), slot public UUID, or ADB serial. "
                     "Does not create, assign, extend, cancel, or release a rental. "
                     "Does not mark cleanup complete or approve reuse. "
                     "Requires a verified admin (VPS_ADMIN_USER_IDS or signed JWT app_metadata). "
@@ -151,7 +153,7 @@ def _schemas() -> dict[str, Any]:
             "type": "object",
             "required": ["slot_id", "serial"],
             "properties": {
-                "slot_id": {"type": "integer", "minimum": 1, "maximum": 32, "example": 21},
+                "slot_id": {"type": "integer", "minimum": 1, "maximum": MAX_FARM_SLOT_ID, "example": 21},
                 "serial": {"type": "string", "example": "RFCNB056WEV"},
                 "adb_state": {"type": "string", "example": "device"},
                 "online": {"type": "boolean", "example": True},
@@ -162,7 +164,7 @@ def _schemas() -> dict[str, Any]:
             "required": ["ok", "slot_id", "serial", "status", "esim_preserved", "rebooted", "rental_preserved"],
             "properties": {
                 "ok": {"type": "boolean"},
-                "slot_id": {"type": "integer", "minimum": 1, "maximum": 32, "example": 21},
+                "slot_id": {"type": "integer", "minimum": 1, "maximum": MAX_FARM_SLOT_ID, "example": 21},
                 "serial": {"type": "string", "nullable": True, "example": "RFCNB056WEV"},
                 "status": {"type": "string", "example": "cleanup_completed"},
                 "esim_preserved": {"type": "boolean"},
@@ -235,7 +237,7 @@ def _schemas() -> dict[str, Any]:
         "SlotAvailability": {
             "type": "object",
             "properties": {
-                "bay": {"type": "integer", "minimum": 1, "maximum": 32},
+                "bay": {"type": "integer", "minimum": 1, "maximum": MAX_FARM_SLOT_ID},
                 "box": {"type": "string", "example": "POD_01"},
                 "slot_id": {"type": "string", "format": "uuid"},
                 "serial": {"type": "string", "nullable": True, "example": "RFCNB056WEV"},
@@ -802,7 +804,7 @@ def _schemas() -> dict[str, Any]:
             "properties": {
                 "ok": {"type": "boolean", "enum": [True]},
                 "session_id": {"type": "string", "format": "uuid"},
-                "slot_id": {"type": "integer", "minimum": 1, "maximum": 32},
+                "slot_id": {"type": "integer", "minimum": 1, "maximum": MAX_FARM_SLOT_ID},
                 "serial": {"type": "string", "nullable": True, "example": "RFCNB056WEV"},
                 "status": {"type": "string", "enum": ["active", "closed", "expired"]},
                 "active": {"type": "boolean"},
@@ -994,7 +996,7 @@ def _paths(webhook_path: str) -> dict[str, Any]:
         "name": "bay",
         "in": "path",
         "required": True,
-        "schema": {"type": "integer", "minimum": 1, "maximum": 32},
+        "schema": {"type": "integer", "minimum": 1, "maximum": MAX_FARM_SLOT_ID},
         "example": 4,
     }
     admin_slot_param = {
@@ -1002,7 +1004,7 @@ def _paths(webhook_path: str) -> dict[str, Any]:
         "in": "path",
         "required": True,
         "schema": {"type": "string"},
-        "description": "Farm bay (1–32), slot UUID, or ADB serial",
+        "description": f"Farm bay (1–{MAX_FARM_SLOT_ID}), slot UUID, or ADB serial",
         "example": "21",
     }
     action_param = {
@@ -1755,7 +1757,7 @@ def _paths(webhook_path: str) -> dict[str, Any]:
                 "security": bearer,
                 "responses": {
                     "200": {
-                        "description": "Inventory with slot_id (bay 1–32) and serial",
+                        "description": f"Inventory with slot_id (bay 1–{MAX_FARM_SLOT_ID}) and serial",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -2015,7 +2017,7 @@ def _paths(webhook_path: str) -> dict[str, Any]:
                         "name": "slot",
                         "in": "query",
                         "required": True,
-                        "schema": {"type": "integer", "minimum": 1, "maximum": 32},
+                        "schema": {"type": "integer", "minimum": 1, "maximum": MAX_FARM_SLOT_ID},
                     },
                     admin_query_param,
                 ],
@@ -2037,7 +2039,7 @@ def _paths(webhook_path: str) -> dict[str, Any]:
                         "name": "slot",
                         "in": "query",
                         "required": False,
-                        "schema": {"type": "integer", "minimum": 1, "maximum": 32},
+                        "schema": {"type": "integer", "minimum": 1, "maximum": MAX_FARM_SLOT_ID},
                     },
                     admin_query_param,
                 ],
@@ -2346,7 +2348,7 @@ def _paths(webhook_path: str) -> dict[str, Any]:
                 "description": (
                     "Verified administrator only (`VPS_ADMIN_USER_IDS` or signed JWT "
                     "`app_metadata.role=admin` / `app_metadata.mobi_rent_role=admin`). "
-                    "`slot_id` is the farm bay number (1–32), the slot public UUID, or the "
+                    f"`slot_id` is the farm bay number (1–{MAX_FARM_SLOT_ID}), the slot public UUID, or the "
                     "device serial. Works for available, rented, cleanup-pending, "
                     "and cleanup-in-progress phones. Does not create a rental, assign a customer, "
                     "change availability, mark cleanup complete, or reboot the phone. "
@@ -2363,7 +2365,7 @@ def _paths(webhook_path: str) -> dict[str, Any]:
                         "required": True,
                         "schema": {"type": "string"},
                         "description": (
-                            "Device reference: farm bay number (1–32), slot public UUID, "
+                            f"Device reference: farm bay number (1–{MAX_FARM_SLOT_ID}), slot public UUID, "
                             "or ADB serial."
                         ),
                     },
@@ -2420,7 +2422,7 @@ def _paths(webhook_path: str) -> dict[str, Any]:
                         "required": True,
                         "schema": {"type": "string"},
                         "description": (
-                            "Device reference: farm bay number (1–32), slot public UUID, "
+                            f"Device reference: farm bay number (1–{MAX_FARM_SLOT_ID}), slot public UUID, "
                             "or ADB serial."
                         ),
                     },
@@ -2475,7 +2477,7 @@ def _paths(webhook_path: str) -> dict[str, Any]:
                         "required": True,
                         "schema": {"type": "string"},
                         "description": (
-                            "Device reference: farm bay number (1–32), slot public UUID, "
+                            f"Device reference: farm bay number (1–{MAX_FARM_SLOT_ID}), slot public UUID, "
                             "or ADB serial."
                         ),
                     }
@@ -2528,7 +2530,7 @@ def _paths(webhook_path: str) -> dict[str, Any]:
                         "required": True,
                         "schema": {"type": "string"},
                         "description": (
-                            "Device reference: farm bay number (1–32), slot public UUID, "
+                            f"Device reference: farm bay number (1–{MAX_FARM_SLOT_ID}), slot public UUID, "
                             "or ADB serial."
                         ),
                     }

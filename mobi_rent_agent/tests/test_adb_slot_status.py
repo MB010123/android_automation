@@ -79,10 +79,16 @@ def test_load_slot_map_accepts_slot_21(tmp_path):
     assert load_slot_map(path) == {1: "PIXEL1", 21: "RFCNB056WEV"}
 
 
+def test_load_slot_map_accepts_second_box_bay(tmp_path):
+    path = tmp_path / "slot_map.json"
+    path.write_text(json.dumps({"1": "PIXEL1", "41": "S20-BOX-20"}))
+    assert load_slot_map(path) == {1: "PIXEL1", 41: "S20-BOX-20"}
+
+
 def test_load_slot_map_rejects_slot_above_max(tmp_path):
     path = tmp_path / "slot_map.json"
-    path.write_text(json.dumps({"33": "TOO-HIGH"}))
-    with pytest.raises(SlotMapError, match="1-32"):
+    path.write_text(json.dumps({"501": "TOO-HIGH"}))
+    with pytest.raises(SlotMapError, match="1-500"):
         load_slot_map(path)
 
 

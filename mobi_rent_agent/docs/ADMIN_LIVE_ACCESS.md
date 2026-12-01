@@ -1,7 +1,7 @@
 # Admin live phone access (backend)
 
 Administrators can view and control any PhoneFarmBox bay by its farm slot number
-(1–32) without creating a rental. Lovable is unchanged: these routes are VPS-only.
+(1–MAX_FARM_SLOT_ID) without creating a rental. Lovable is unchanged: these routes are VPS-only.
 
 ## Endpoints
 
@@ -15,7 +15,7 @@ administrator**. Farm-service tokens and ordinary customer JWTs are rejected.
 | `POST` | `/admin/devices/{slot_id}/live-access/control` | Allowlisted tap / swipe / navigation |
 | `POST` | `/admin/devices/{slot_id}/live-access/close` | End only this admin session |
 
-`slot_id` accepts the farm bay number (`1`–`32`), the slot public UUID shown to
+`slot_id` accepts the farm bay number (`1`–`MAX_FARM_SLOT_ID`), the slot public UUID shown to
 Lovable/Supabase (e.g. Slot 21 = `26876bff-eccd-5b98-b2c4-be09ba4b0708`), or the
 ADB serial (e.g. `RFCNB056WEV`). UUIDs honor `SLOT_PUBLIC_ID_MAP_PATH` overrides.
 It is never a rental id.
@@ -111,7 +111,7 @@ hold. Admin live access cannot call it and does not fake success.
 
 | HTTP | `error` | When |
 |------|---------|------|
-| 400 | `invalid_slot` | Bay not 1–32 |
+| 400 | `invalid_slot` | Bay not in 1–MAX_FARM_SLOT_ID |
 | 400 | `invalid_request` | Missing/invalid `session_id` |
 | 401 | `unauthorized` | Missing/invalid user JWT (or farm-service token) |
 | 403 | `admin_forbidden` | Authenticated but not an administrator |

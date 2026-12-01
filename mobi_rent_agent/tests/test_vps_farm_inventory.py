@@ -14,6 +14,7 @@ from application.vps_farm_inventory import (
     mapped_farm_slots,
     offline_farm_slots,
 )
+from application.vps_lovable_routes import parse_route
 from application.vps_api_contract import ERROR_MESSAGES
 from application.vps_farm_management_service import VpsFarmManagementService
 from application.vps_job_worker import VpsJobWorker
@@ -87,6 +88,13 @@ def _bays(svc: VpsFarmManagementService) -> set[int]:
     return {item["bay"] for item in result.body["available"]}
 
 
+def test_farm_slot_http_paths_accept_three_digit_bays():
+    reboot = parse_route("/farm/slots/40/reboot")
+    assert reboot is not None and reboot.farm_bay == 40
+    assign = parse_route("/farm/slots/500/assign")
+    assert assign is not None and assign.farm_bay == 500
+
+
 def test_mapped_farm_slots_ignores_unknown_keys():
     assert mapped_farm_slots({"mapped_slots": [1, "2", "x"]}) == frozenset({1, 2})
     assert mapped_farm_slots({"offline_slots": [1]}) == frozenset()
@@ -120,6 +128,20 @@ def test_farm_health_ok_when_some_mapped_serials_are_offline(monkeypatch):
     assert by_id[2]["serial"] == "SER-B"
     assert by_id[2]["online"] is False
     assert by_id[2]["adb_state"] == "missing"
+
+
+def test_list_all_slots_follows_farm_mapped_without_local_slot_map(tmp_path: Path):
+    """New boxes on the Farm PC appear even when VPS known_slots is still 1–20."""
+    mapped = list(range(1, 21)) + list(range(22, 41))
+    svc, _r, _t = _svc(tmp_path, health=_health(mapped=mapped))
+    svc._known_slots = set(range(1, 21))
+    listed = svc.list_all_slots()
+    assert listed.http_status == 200
+    assert listed.body["count"] == 39
+    bays = {item["bay"] for item in listed.body["slots"]}
+    assert 21 not in bays
+    assert {22, 32, 40}.issubset(bays)
+    assert 40 in svc._known_slots
 
 
 def test_farm_maps_only_slot_1_only_slot_1_is_inventory(tmp_path: Path):
@@ -179,7 +201,7 @@ def test_configured_static_slots_unions_voidfix_and_slot_map():
         voidfix_slots=range(1, 21),
         slot_map_slots={1, 21},
     ) == set(range(1, 21)) | {21}
-    assert 99 not in configured_static_slots(slot_map_slots={21, 99})
+    assert 501 not in configured_static_slots(slot_map_slots={21, 501})
 
 
 def test_slot_21_cleanup_and_reserve_are_not_voidfix_gated(tmp_path: Path):

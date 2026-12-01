@@ -1553,10 +1553,10 @@ def main() -> int:
         str(ROOT / "logs" / "outbound_api_messages.sqlite"),
     )
     message_store = OutboundMessageStore(Path(api_messages_db))
-    # VoidFix is the SMS catalog (Pixels 1–20). Physical inventory — including
-    # Slot 21 (Samsung S20) — comes from slot_map. Farm management used to
-    # treat only VoidFix keys as known, so cleanup/assign for bay 21 returned
-    # slot_not_found ("Farm bay or public slot ID is not configured").
+    # Optional local overlays only. Live inventory is Farm GET /agent/health
+    # mapped_slots (see list_all_slots). VoidFix JSON is the SMS catalog;
+    # VPS slot_map.json is a fallback if Farm omits serials — not required
+    # to surface a newly onboarded box.
     slot_map_slots: set[int] = set()
     slot_serial_map: dict[int, str] = {}
     slot_map_path = Path(config.slot_map_path) if getattr(config, "slot_map_path", None) else ROOT / "slot_map.json"
@@ -1572,7 +1572,7 @@ def main() -> int:
         voidfix_slots=device_map.keys(),
         slot_map_slots=slot_map_slots,
     )
-    logger.info("farm_known_slots=%s", sorted(known_slots))
+    logger.info("farm_known_slots_overlay=%s", sorted(known_slots))
     overrides = load_slot_public_id_overrides(os.getenv("SLOT_PUBLIC_ID_MAP_PATH"))
 
     def _fetch_farm_status_safe() -> dict[str, Any]:

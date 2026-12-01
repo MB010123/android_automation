@@ -421,7 +421,11 @@ class VpsFarmManagementService:
             mapped = mapped_farm_slots(farm)
             slots = []
             for bay in sorted(mapped):
-                result = self.get_slot_status(public_id_for_farm_slot(bay), mapped=mapped)
+                try:
+                    public_id = public_id_for_farm_slot(bay)
+                except ValueError:
+                    continue
+                result = self.get_slot_status(public_id, mapped=mapped)
                 if result.http_status == 200:
                     slots.append(result.body)
             return ApiResult(200, {"ok": True, "slots": slots, "count": len(slots)})
@@ -960,6 +964,9 @@ class VpsFarmManagementService:
         return serial_for_slot(self._slot_serial_map, bay)
 
     def _ingest_farm_serials(self, farm: dict[str, Any]) -> None:
+        """Merge live Farm mapped bays/serials so VPS slot_map.json is optional."""
+        for bay in mapped_farm_slots(farm):
+            self._known_slots.add(int(bay))
         raw = farm.get("slots")
         if not isinstance(raw, list):
             return
@@ -970,9 +977,12 @@ class VpsFarmManagementService:
                 bay = int(item.get("slot_id"))
             except (TypeError, ValueError):
                 continue
+            if not 1 <= bay <= MAX_FARM_SLOT_ID:
+                continue
             serial = str(item.get("serial") or "").strip()
             if serial:
                 self._slot_serial_map[bay] = serial
+            self._known_slots.add(bay)
 
     def _farm_task_result(
         self,
