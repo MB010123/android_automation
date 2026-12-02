@@ -70,6 +70,7 @@ def _admin_service(
     cleanup_store: DeviceCleanupStore | None = None,
     assignment_store: SlotAssignmentStore | None = None,
     farm: FakeFarm | None = None,
+    farm_status_fetcher=None,
     gads_slot_ids: tuple[int, ...] | None = (1, 2),
     slot_device_map: dict[int, str] | None = None,
     workspace_map: dict[int, str] | None = None,
@@ -83,6 +84,7 @@ def _admin_service(
         platform=platform,
         store=store,
         farm_task_client=farm,
+        farm_status_fetcher=farm_status_fetcher,
         assignment_store=assignment_store,
         cleanup_store=cleanup_store,
         session_ttl_minutes=ttl_minutes,
@@ -312,7 +314,7 @@ def test_non_admin_invalid_slot_and_cross_slot_control_rejected(tmp_path: Path):
     assert not any(c[0] == "grant" for c in platform.calls)
 
     assert svc.create_session(_admin(), 0).body["error"] == "invalid_slot"
-    assert svc.create_session(_admin(), 33).body["error"] == "invalid_slot"
+    assert svc.create_session(_admin(), 501).body["error"] == "invalid_slot"
     assert svc.create_session(_admin(), 9).body["error"] == "slot_not_found"
     assert svc.create_session(_admin(), 21).body["error"] == "slot_not_found"
 
@@ -570,6 +572,58 @@ def test_admin_opens_bay_outside_customer_workspace_and_slot_filter(tmp_path: Pa
     assert status_calls[-1][1]["workspace_id"] == "ws-bay-20"
     assert created.body["serial"] == serial20
     assert created.body["slot_id"] == 20
+
+
+def test_admin_live_view_uses_farm_health_when_vps_slot_map_stops_at_21(tmp_path: Path):
+    """Dashboard lists 22–40 from Farm health; live view must not require VPS slot_map.json."""
+    serial31 = "R5CN31TEST01"
+    platform = FakePlatform(registered={SLOT1_SERIAL, SLOT2_SERIAL, serial31})
+    platform.device_workspace = {serial31: "ws-bay-31"}
+    farm_slots = [
+        {"slot_id": bay, "serial": f"SER-{bay}", "online": bay != 21}
+        for bay in range(1, 41)
+        if bay not in {1, 2, 31}
+    ]
+    farm_slots.extend(
+        [
+            {"slot_id": 1, "serial": SLOT1_SERIAL, "online": True},
+            {"slot_id": 2, "serial": SLOT2_SERIAL, "online": True},
+            {"slot_id": 31, "serial": serial31, "online": True},
+            {"slot_id": 21, "serial": SLOT21_SERIAL, "online": False},
+        ]
+    )
+
+    def farm_health():
+        return {
+            "ok": True,
+            "mapped_slots": list(range(1, 41)),
+            "offline_slots": [21],
+            "slot_count": 40,
+            "adb_online": 39,
+            "slots": farm_slots,
+        }
+
+    svc, platform, _, _ = _admin_service(
+        tmp_path,
+        platform=platform,
+        gads_slot_ids=None,
+        slot_device_map={1: SLOT1_SERIAL, 2: SLOT2_SERIAL},
+        workspace_map={1: "ws-1", 2: "ws-2"},
+        farm_status_fetcher=farm_health,
+    )
+    missing_local = svc.create_session(_admin(), 31)
+    assert missing_local.http_status == 201, missing_local.body
+    assert missing_local.body["slot_id"] == 31
+    assert missing_local.body["serial"] == serial31
+    assert svc._workspace_for(31) == "ws-bay-31"
+
+
+def test_parse_route_accepts_bay_31_live_access():
+    live = parse_route("/admin/devices/31/live-access")
+    assert live is not None
+    assert live.farm_bay == 31
+    stream = parse_route("/admin/devices/31/live-access/stream")
+    assert stream is not None and stream.farm_bay == 31 and stream.action == "stream"
 
 
 def test_admin_live_access_returns_farm_wm_size_not_stream_frame(tmp_path: Path):
@@ -893,6 +947,8 @@ def test_parse_route_accepts_bay_uuid_and_serial_device_refs():
     bay = parse_route("/admin/devices/21/live-access")
     assert bay.kind == "admin_live_access"
     assert bay.farm_bay == 21 and bay.device_ref == "21"
+    bay31 = parse_route("/admin/devices/31/live-access")
+    assert bay31.farm_bay == 31 and bay31.device_ref == "31"
     by_uuid = parse_route(f"/admin/devices/{slot21_uuid}/live-access")
     assert by_uuid.kind == "admin_live_access"
     assert by_uuid.farm_bay is None and by_uuid.device_ref == slot21_uuid

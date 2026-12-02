@@ -1,7 +1,11 @@
 # Admin live phone access (backend)
 
 Administrators can view and control any PhoneFarmBox bay by its farm slot number
-(1–MAX_FARM_SLOT_ID) without creating a rental. Lovable is unchanged: these routes are VPS-only.
+(1–MAX_FARM_SLOT_ID) without creating a rental. Lovable **View live** should
+`POST https://api.loanerphones.com/admin/devices/{bay}/live-access` with the
+admin JWT, using the integer farm bay from `GET /admin/phones` (or the
+`public_slot_id` UUID / ADB serial). Do not look the phone up only in a
+hardcoded 1–21 catalog or `public.slots` rows that predate bays 22–40.
 
 ## Endpoints
 
@@ -118,7 +122,7 @@ hold. Admin live access cannot call it and does not fake success.
 | 403 | `live_access_slot_mismatch` | Session belongs to another bay |
 | 403 | `session_expired` | TTL elapsed |
 | 403 | `forbidden_control` | Disallowed action or identity field |
-| 404 | `slot_not_found` | Bay has no slot-map entry |
+| 404 | `slot_not_found` | Bay has no Farm mapped serial (VPS `slot_map.json` is only a fallback) |
 | 404 | `live_access_not_found` | Unknown session |
 | 409 | `phone_offline` | Device registered but offline |
 | 422 | `invalid_control` | Bad coordinates / unknown action |
@@ -139,7 +143,11 @@ ADMIN_LIVE_ACCESS_TTL_MINUTES=15
 `ADMIN_LIVE_ACCESS_ENABLED=true` **or** a non-empty `VPS_ADMIN_USER_IDS` list
 enables the routes. Customer `REMOTE_ACCESS_POC_ENABLED` does **not** turn them
 on. The builder loads the same `SLOT_MAP_PATH` and `REMOTE_ACCESS_WORKSPACE_MAP_PATH`
-as customer remote access so bays 2–20 resolve to their own GADS workspace.
+as customer remote access. Live inventory serials come from Farm
+`GET /agent/health` (`mapped_slots` / `slots[]`); VPS `slot_map.json` and
+`gads_workspaces.json` are optional overlays. Missing workspace ids are
+discovered from GADS by serial so newly onboarded bays 22–40 work without a
+VPS map copy.
 Also requires `REMOTE_ACCESS_PLATFORM_URL` / `REMOTE_ACCESS_ADMIN_USERNAME` /
 `REMOTE_ACCESS_ADMIN_PASSWORD`. No new GADS user is created.
 Empty `VPS_ADMIN_USER_IDS` plus no signed `app_metadata` admin claim means every

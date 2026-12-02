@@ -14,6 +14,8 @@ from typing import Any, Callable
 from uuid import UUID, uuid4
 
 from application.admin_identity import is_admin_user
+from application.slot_identity import serial_from_farm_slots
+from application.vps_farm_inventory import mapped_farm_slots
 from application.device_airplane_mode import (
     airplane_is_on,
     public_airplane_body,
@@ -107,12 +109,13 @@ class AdminLiveAccessService:
         background_runner: Callable[[Callable[[], None]], None] | None = None,
     ) -> None:
         self.enabled = bool(enabled)
-        self._slots = {int(k): str(v) for k, v in (slot_device_map or {}).items()}
+        self._slots = {int(k): str(v) for k, v in (slot_device_map or {}).items() if str(v).strip()}
         self._workspaces = {
             int(k): str(v).strip()
             for k, v in (workspace_map or {}).items()
             if str(v).strip()
         }
+        self._discovered_workspaces: dict[int, str] = {}
         self._platform = platform
         self._store = store
         self._farm = farm_task_client
@@ -157,6 +160,7 @@ class AdminLiveAccessService:
         if canonical is not None:
             return farm_slot_for_public_id(canonical, self._public_id_overrides)
         needle = text.upper()
+        self._ingest_farm_serials()
         for bay, serial in self._slots.items():
             if str(serial).strip().upper() == needle:
                 return int(bay)
@@ -446,6 +450,8 @@ class AdminLiveAccessService:
         if bay < MIN_SLOT or bay > MAX_SLOT:
             return ApiResult(400, error_body("invalid_slot"))
         if bay not in self._slots:
+            self._ingest_farm_serials()
+        if bay not in self._slots:
             return ApiResult(404, error_body("slot_not_found"))
         if self._gads_slots is not None and bay not in self._gads_slots:
             return ApiResult(
@@ -599,7 +605,56 @@ class AdminLiveAccessService:
         return width, height
 
     def _workspace_for(self, slot_id: int) -> str | None:
-        return self._workspaces.get(int(slot_id)) or None
+        bay = int(slot_id)
+        mapped = self._workspaces.get(bay)
+        if mapped:
+            return mapped
+        cached = self._discovered_workspaces.get(bay)
+        if cached:
+            return cached
+        found = self._discover_workspace(bay)
+        if found:
+            self._discovered_workspaces[bay] = found
+        return found
+
+    def _discover_workspace(self, slot_id: int) -> str | None:
+        """GADS-registered workspace when VPS gads_workspaces.json omitted this bay."""
+        device_id = self._slots.get(int(slot_id))
+        platform = self._platform
+        if not device_id or platform is None:
+            return None
+        finder = getattr(platform, "workspace_for_device", None)
+        if not callable(finder):
+            return None
+        try:
+            found = str(finder(device_id) or "").strip()
+        except RemoteAccessPlatformError:
+            return None
+        if not found:
+            return None
+        owners = {int(bay): ws for bay, ws in self._workspaces.items()}
+        owners.update(self._discovered_workspaces)
+        for bay, workspace in owners.items():
+            if workspace == found and bay != int(slot_id):
+                logger.warning("admin_live_gads_workspace_shared_rejected slot=%s", slot_id)
+                return None
+        logger.info("admin_live_gads_workspace_discovered slot=%s", slot_id)
+        return found
+
+    def _ingest_farm_serials(self) -> None:
+        """Merge live Farm mapped serials so VPS slot_map.json 1–21 is not required."""
+        if self._farm_status is None:
+            return
+        try:
+            farm = self._farm_status()
+        except Exception:
+            return
+        if not isinstance(farm, dict):
+            return
+        for bay in mapped_farm_slots(farm):
+            serial = serial_from_farm_slots(farm, bay)
+            if serial:
+                self._slots[int(bay)] = serial
 
     def _cleanup_required(self, slot_id: int) -> bool:
         if self._cleanup is None:
