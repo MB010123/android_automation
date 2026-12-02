@@ -7,7 +7,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from application.device_stream_wake import DEVICE_STREAM_WAKE_TASK, run_device_stream_wake
+from application.device_stream_wake import (
+    DEVICE_STREAM_WAKE_TASK,
+    GADS_STREAM_COMPONENT,
+    STREAM_WAKE_JOB_TIMEOUT_SECONDS,
+    run_device_stream_wake,
+)
 from application.farm_agent_tasks import execute_farm_task, parse_farm_task_body
 from application.farm_task_executor import FarmTaskExecutorDeps
 from application.farm_task_types import FarmTaskRequest, SUPPORTED_TASK_TYPES
@@ -20,6 +25,7 @@ from application.gads_stream_settings import (
     matches_live_info,
 )
 from application.stream_warmup import MjpegPrimeCache, PrimedMjpeg, start_stream_warmup
+import application.stream_warmup as stream_warmup_mod
 from infrastructure.adb_companion import AdbCommandResult, AdbCommandRunner
 from infrastructure.gads_remote_access import GADS_HUB_ADMIN_USERNAME, GadsHubClient
 from tests.test_remote_access_poc import (
@@ -95,7 +101,7 @@ def test_gads_client_posts_global_and_device_stream_settings():
     assert device_body == {"jpeg_quality": 60, "target_fps": 12, "scaling_factor": 50}
 
 
-def test_stream_wake_task_sends_keyevent_224_only():
+def test_stream_wake_task_clears_stale_forwards_and_restarts_gads_stream():
     assert DEVICE_STREAM_WAKE_TASK in SUPPORTED_TASK_TYPES
     request = parse_farm_task_body(
         {"job_id": "w1", "type": "device_stream_wake", "farm_slot_id": 21, "payload": {}}
@@ -108,7 +114,17 @@ def test_stream_wake_task_sends_keyevent_224_only():
         command_runner=runner,
     )
     assert result.ok is True
-    assert runner.calls == [("RFCNB056WEV", ["shell", "input", "keyevent", "224"])]
+    assert result.details is not None
+    assert result.details["forwards_cleared"] is True
+    assert result.details["stream_restarted"] is True
+    serial = "RFCNB056WEV"
+    assert runner.calls == [
+        (serial, ["forward", "--remove-all"]),
+        (serial, ["reverse", "--remove-all"]),
+        (serial, ["shell", "am", "force-stop", "com.gads.settings"]),
+        (serial, ["shell", "am", "start", "-n", GADS_STREAM_COMPONENT]),
+        (serial, ["shell", "input", "keyevent", "224"]),
+    ]
     dispatched = execute_farm_task(
         adb_path="adb",
         slot_map={21: "RFCNB056WEV"},
@@ -180,6 +196,49 @@ def test_warmup_runs_prepare_before_opening_gads_stream():
     chunks = list(primed.iter_content(4096))
     assert chunks and chunks[0].startswith(b"--frame")
     assert primer.take(SLOT1_SERIAL, wait_seconds=0) is None
+
+
+def test_warmup_retries_empty_mjpeg_after_stream_repair(monkeypatch):
+    monkeypatch.setattr(stream_warmup_mod, "PRIME_RETRY_SLEEP_SECONDS", 0)
+
+    class EmptyMjpeg:
+        status_code = 200
+        headers = {"Content-Type": "multipart/x-mixed-replace; boundary=frame"}
+        device_id = SLOT1_SERIAL
+
+        def iter_content(self, chunk_size: int = 4096):
+            _ = chunk_size
+            if False:
+                yield b""
+
+        def close(self) -> None:
+            return None
+
+    class FlakyPlatform(FakePlatform):
+        def open_mjpeg_stream(self, **kwargs):
+            self.calls.append(("stream", kwargs))
+            if sum(1 for c in self.calls if c[0] == "stream") == 1:
+                return EmptyMjpeg()
+            return FakeMjpeg(SLOT1_SERIAL)
+
+    farm = FakeFarm()
+    primer = MjpegPrimeCache()
+    start_stream_warmup(
+        primer=primer,
+        background=lambda fn: fn(),
+        farm=farm,
+        platform=FlakyPlatform(),
+        slot_id=1,
+        device_id=SLOT1_SERIAL,
+        platform_username=GADS_HUB_ADMIN_USERNAME,
+        platform_password="",
+    )
+    wakes = [t for t in farm.tasks if t["type"] == "device_stream_wake"]
+    assert len(wakes) == 2
+    assert wakes[0]["timeout_seconds"] == STREAM_WAKE_JOB_TIMEOUT_SECONDS
+    primed = primer.take(SLOT1_SERIAL, wait_seconds=0)
+    assert isinstance(primed, PrimedMjpeg)
+    assert list(primed.iter_content(4096))[0].startswith(b"--frame")
 
 
 def test_mjpeg_proxy_headers_disable_nginx_and_browser_cache():

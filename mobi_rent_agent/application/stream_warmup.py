@@ -21,6 +21,7 @@ logger = logging.getLogger("vps_backend.stream_warmup")
 MJPEG_CHUNK_SIZE = 4096
 PRIME_WAIT_SECONDS = 12.0
 PRIME_TTL_SECONDS = 20.0
+PRIME_RETRY_SLEEP_SECONDS = 2.0
 
 
 class PrimedMjpeg:
@@ -201,6 +202,18 @@ def start_stream_warmup(
                     after()
                 except Exception:
                     logger.warning("stream_warmup_after_failed slot=%s", slot_id)
+            primed = primer.prime_from_platform(
+                platform,
+                device_id=device_id,
+                platform_username=platform_username,
+                platform_password=platform_password,
+            )
+            if primed:
+                return
+            logger.warning("mjpeg_prime_empty_retrying slot=%s", slot_id)
+            request_device_stream_wake(farm, int(slot_id))
+            time.sleep(PRIME_RETRY_SLEEP_SECONDS)
+            primer.begin(device_id)
             primer.prime_from_platform(
                 platform,
                 device_id=device_id,
