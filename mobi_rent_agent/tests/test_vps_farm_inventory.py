@@ -14,6 +14,7 @@ from application.vps_farm_inventory import (
     mapped_farm_slots,
     offline_farm_slots,
 )
+from application.slot_identity import overlay_farm_slot_identity
 from application.vps_lovable_routes import parse_route
 from application.vps_api_contract import ERROR_MESSAGES
 from application.vps_farm_management_service import VpsFarmManagementService
@@ -223,3 +224,21 @@ def test_slot_21_cleanup_and_reserve_are_not_voidfix_gated(tmp_path: Path):
     assert unknown.http_status == 404
     assert unknown.body["error"] == "slot_not_found"
     assert unknown.body["message"] == ERROR_MESSAGES["slot_not_found"]
+
+
+def test_overlay_keeps_farm_mapped_bays_when_vps_slot_map_is_stale():
+    farm = {
+        "ok": True,
+        "mapped_slots": list(range(1, 41)),
+        "offline_slots": [21],
+        "slots": [
+            {"slot_id": bay, "serial": f"SER-{bay}", "online": bay != 21}
+            for bay in range(1, 41)
+        ],
+    }
+    overlay = overlay_farm_slot_identity(farm, {bay: f"OLD-{bay}" for bay in range(1, 22)})
+    ids = [row["slot_id"] for row in overlay["slots"]]
+    assert ids == list(range(1, 41))
+    by_id = {row["slot_id"]: row for row in overlay["slots"]}
+    assert by_id[40]["serial"] == "SER-40"
+    assert by_id[1]["serial"] == "SER-1"

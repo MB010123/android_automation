@@ -18,16 +18,17 @@ from infrastructure.voidfix_webhook_http import parse_inbound_http_body
 from tools.farm_agent_status_server import Handler as FarmHandler, build_farm_status
 
 
-def _load_vps_handler():
+def _load_vps_backend():
     path = ROOT / "tools" / "vps_backend_server.py"
     spec = importlib.util.spec_from_file_location("vps_backend_server", path)
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return mod.Handler
+    return mod
 
 
-VpsHandler = _load_vps_handler()
+_vps_backend = _load_vps_backend()
+VpsHandler = _vps_backend.Handler
 
 
 def test_farm_status_counts_online():
@@ -114,6 +115,111 @@ def test_farm_access_mode_accepts_query_and_json_admin_flag():
         assert exc.value.code == 401
     finally:
         server.shutdown()
+
+
+def test_call_farm_status_fetcher_does_not_bind_handler_as_self():
+    """Production wiring: nested ``_farm_status()`` on the Handler class."""
+    def _farm_status():
+        return {"ok": True, "mapped_slots": list(range(1, 41)), "offline_slots": [21]}
+
+    VpsHandler.farm_status_fetcher = _farm_status
+    handler = VpsHandler.__new__(VpsHandler)
+    body = _vps_backend.call_farm_status_fetcher(handler)
+    assert body["ok"] is True
+    assert body["mapped_slots"][-1] == 40
+    assert body["offline_slots"] == [21]
+    VpsHandler.farm_status_fetcher = None
+
+
+def test_vps_farm_status_does_not_http_502_when_snapshot_unreachable():
+    VpsHandler.farm_agent_url = "http://100.118.88.3:8790"
+    VpsHandler.farm_agent_token = "farm-secret"
+    def _farm_status():
+        return {
+            "ok": False,
+            "error": "farm_unreachable",
+            "detail": "timed out",
+        }
+
+    VpsHandler.farm_status_fetcher = _farm_status
+    VpsHandler.slot_serial_map = {bay: f"S{bay}" for bay in range(1, 22)}
+    VpsHandler.app_name = "test"
+    VpsHandler.inbound_store = None
+    server = ThreadingHTTPServer(("127.0.0.1", 0), VpsHandler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        import urllib.request
+
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=3) as resp:
+            health = json.loads(resp.read())
+            assert resp.status == 200
+            assert health["ok"] is True
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/farm/status", timeout=3) as resp:
+            body = json.loads(resp.read())
+            assert resp.status == 200
+            assert body["role"] == "vps"
+            assert body["ok"] is False
+            assert body["farm"]["error"] == "farm_unreachable"
+    finally:
+        server.shutdown()
+        VpsHandler.farm_status_fetcher = None
+        VpsHandler.farm_agent_url = None
+        VpsHandler.farm_agent_token = None
+        VpsHandler.slot_serial_map = {}
+
+
+def test_vps_farm_status_keeps_farm_bays_beyond_stale_local_map():
+    farm_slots = [
+        {
+            "slot_id": bay,
+            "serial": f"SER-{bay}",
+            "adb_state": "offline" if bay == 21 else "device",
+            "online": bay != 21,
+        }
+        for bay in range(1, 41)
+    ]
+    VpsHandler.farm_agent_url = "http://100.118.88.3:8790"
+    VpsHandler.farm_agent_token = "farm-secret"
+    def _farm_status():
+        return {
+            "ok": True,
+            "role": "farm",
+            "mapped_slots": list(range(1, 41)),
+            "offline_slots": [21],
+            "slot_count": 40,
+            "adb_online": 39,
+            "slots": farm_slots,
+        }
+
+    VpsHandler.farm_status_fetcher = _farm_status
+    VpsHandler.slot_serial_map = {bay: f"OLD-{bay}" for bay in range(1, 22)}
+    VpsHandler.app_name = "test"
+    VpsHandler.inbound_store = None
+    server = ThreadingHTTPServer(("127.0.0.1", 0), VpsHandler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        import urllib.request
+
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/farm/status", timeout=3) as resp:
+            body = json.loads(resp.read())
+        assert resp.status == 200
+        assert body["ok"] is True
+        ids = [row["slot_id"] for row in body["farm"]["slots"]]
+        assert ids == list(range(1, 41))
+        assert body["farm"]["slot_count"] == 40
+        by_id = {row["slot_id"]: row for row in body["farm"]["slots"]}
+        assert by_id[40]["serial"] == "SER-40"
+        assert by_id[21]["online"] is False
+    finally:
+        server.shutdown()
+        VpsHandler.farm_status_fetcher = None
+        VpsHandler.farm_agent_url = None
+        VpsHandler.farm_agent_token = None
+        VpsHandler.slot_serial_map = {}
 
 
 def test_vps_webhook_stores_inbound(tmp_path: Path):

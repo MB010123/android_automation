@@ -41,6 +41,50 @@ def test_snapshot_get_is_memory_after_warmup():
         snap.stop()
 
 
+def test_snapshot_get_does_not_block_on_builder():
+    calls = {"n": 0}
+
+    def builder():
+        calls["n"] += 1
+        time.sleep(0.3)
+        return {"ok": True, "mapped_slots": [1]}
+
+    snap = FarmStatusSnapshot(builder, interval_seconds=60)
+    t0 = time.perf_counter()
+    body = snap.get()
+    elapsed_ms = (time.perf_counter() - t0) * 1000
+    assert body["error"] == "farm_status_unavailable"
+    assert calls["n"] == 0
+    assert elapsed_ms < 50
+
+
+def test_snapshot_keeps_last_good_when_builder_returns_unreachable():
+    state = {"n": 0}
+
+    def builder():
+        state["n"] += 1
+        if state["n"] == 1:
+            return {
+                "ok": True,
+                "mapped_slots": list(range(1, 41)),
+                "offline_slots": [21],
+                "adb_online": 39,
+            }
+        return {"ok": False, "error": "farm_unreachable", "detail": "timed out"}
+
+    snap = FarmStatusSnapshot(builder, interval_seconds=60)
+    snap.start()
+    try:
+        assert snap.get()["mapped_slots"][-1] == 40
+        snap.refresh_once()
+        body = snap.get()
+        assert body["ok"] is True
+        assert body["mapped_slots"][-1] == 40
+        assert body.get("error") != "farm_unreachable"
+    finally:
+        snap.stop()
+
+
 def test_snapshot_keeps_last_good_body_when_refresh_fails():
     state = {"n": 0}
 

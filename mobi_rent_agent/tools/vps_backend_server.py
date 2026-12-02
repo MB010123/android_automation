@@ -222,6 +222,25 @@ def _check_webhook_secret(provided: str | None, expected: str | None) -> None:
 _FARM_STATUS_SESSION = None
 
 
+def call_farm_status_fetcher(handler: Any) -> Any:
+    """Call ``farm_status_fetcher`` without binding the HTTP request as ``self``.
+
+    ``main()`` assigns a nested ``_farm_status()`` onto ``Handler`` as a class
+    attribute. ``self.farm_status_fetcher()`` would otherwise become
+    ``_farm_status(request_handler)`` and raise TypeError.
+    """
+    instance_map = getattr(handler, "__dict__", None)
+    if isinstance(instance_map, dict) and "farm_status_fetcher" in instance_map:
+        fetcher = instance_map["farm_status_fetcher"]
+    else:
+        fetcher = vars(type(handler)).get("farm_status_fetcher")
+        if isinstance(fetcher, staticmethod):
+            fetcher = fetcher.__func__
+    if not callable(fetcher):
+        return None
+    return fetcher()
+
+
 def _farm_status_session():
     global _FARM_STATUS_SESSION
     if _FARM_STATUS_SESSION is None:
@@ -1285,26 +1304,36 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return
             try:
-                fetcher = self.farm_status_fetcher
-                if callable(fetcher):
-                    farm = fetcher()
-                else:
+                farm = call_farm_status_fetcher(self)
+                if farm is None:
                     farm = fetch_farm_status(
                         self.farm_agent_url,
                         self.farm_agent_token,
                         self.request_timeout,
                     )
+                if not isinstance(farm, dict):
+                    farm = {"ok": False, "error": "farm_unreachable"}
+                farm = overlay_farm_slot_identity(farm, self.slot_serial_map)
             except requests.RequestException as exc:
-                self._send_json(502, {"ok": False, "error": "farm_unreachable", "detail": str(exc)})
+                # Live Tailscale failure with no snapshot. JSON 503 (not 502)
+                # so nginx error_page 502 / Bad Gateway HTML is not used.
+                self._send_json(
+                    503,
+                    {"ok": False, "error": "farm_unreachable", "detail": str(exc), "role": "vps"},
+                )
                 return
-            if not isinstance(farm, dict):
-                self._send_json(502, {"ok": False, "error": "farm_unreachable"})
+            except Exception as exc:
+                logger.exception("farm_status_handler_failed")
+                self._send_json(
+                    503,
+                    {"ok": False, "error": "farm_status_unavailable", "detail": str(exc), "role": "vps"},
+                )
                 return
-            if farm.get("error") == "farm_unreachable" and farm.get("ok") is False:
-                self._send_json(502, {"ok": False, "error": "farm_unreachable", "detail": farm.get("detail")})
-                return
-            farm = overlay_farm_slot_identity(farm, self.slot_serial_map)
-            self._send_json(200, {"ok": True, "role": "vps", "farm": farm})
+            farm_ok = farm.get("ok") is True
+            self._send_json(
+                200,
+                {"ok": farm_ok, "role": "vps", "farm": farm},
+            )
             return
         if path == self.webhook_path:
             self._send_json(
@@ -1578,11 +1607,8 @@ def main() -> int:
     def _fetch_farm_status_safe() -> dict[str, Any]:
         if not farm_url or not farm_token:
             return {"ok": False, "error": "farm_agent_not_configured"}
-        try:
-            return fetch_farm_status(farm_url, farm_token, config.request_timeout_seconds)
-        except (requests.RequestException, OSError, ConnectionError) as exc:
-            logger.warning("farm_status_fetch_failed")
-            return {"ok": False, "error": "farm_unreachable", "detail": str(exc)}
+        # Raise on Tailscale/HTTP failure so FarmStatusSnapshot keeps last-good.
+        return fetch_farm_status(farm_url, farm_token, config.request_timeout_seconds)
 
     farm_status_snapshot = FarmStatusSnapshot(
         _fetch_farm_status_safe,

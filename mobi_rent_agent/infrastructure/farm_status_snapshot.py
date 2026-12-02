@@ -15,6 +15,25 @@ from typing import Any, Callable
 logger = logging.getLogger("farm_status_snapshot")
 
 DEFAULT_REFRESH_SECONDS = 4.0
+# Builder results that must not replace a last-good Farm health body.
+# `_fetch_farm_status_safe` used to return these as dicts, which overwrote
+# inventory and made `/farm/status` HTTP 502 through nginx.
+_TRANSIENT_FARM_ERRORS = frozenset(
+    {
+        "farm_unreachable",
+        "farm_auth_failed",
+        "farm_status_unavailable",
+        "farm_status_warming",
+    }
+)
+
+
+def _transient_farm_error(body: dict[str, Any] | None) -> bool:
+    if not isinstance(body, dict):
+        return False
+    if body.get("ok") is True:
+        return False
+    return str(body.get("error") or "").strip() in _TRANSIENT_FARM_ERRORS
 
 
 class FarmStatusSnapshot:
@@ -38,12 +57,11 @@ class FarmStatusSnapshot:
             self._interval = max(1.0, float(interval_seconds))
 
     def get(self) -> dict[str, Any]:
+        """Return the cached body without blocking on Tailscale / ADB."""
         with self._lock:
             if self._body is not None:
                 return copy.deepcopy(self._body)
-        self.refresh_once()
-        with self._lock:
-            return copy.deepcopy(self._body or {"ok": False, "error": "farm_status_unavailable"})
+        return {"ok": False, "error": "farm_status_unavailable"}
 
     def refresh_once(self) -> None:
         try:
@@ -56,6 +74,15 @@ class FarmStatusSnapshot:
             return
         if not isinstance(body, dict):
             body = {"ok": False, "error": "invalid_farm_response"}
+        if _transient_farm_error(body):
+            self._log.warning(
+                "farm_status_snapshot_transient_error error=%s",
+                body.get("error"),
+            )
+            with self._lock:
+                if self._body is None:
+                    self._body = copy.deepcopy(body)
+            return
         snapshot = copy.deepcopy(body)
         with self._lock:
             self._body = snapshot

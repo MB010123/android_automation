@@ -963,7 +963,8 @@ def _shared_responses() -> dict[str, Any]:
         "FarmUnreachable": {
             "description": (
                 "Farm Agent unreachable or not configured. Always `ok: false` + `error`. "
-                "Service-layer routes (503) add `message`; the `/farm/status` proxy (502) adds `detail` instead."
+                "Service-layer routes (503) add `message`; `/farm/status` uses HTTP 200 with "
+                "`farm.error` (or 503 JSON with `detail`) so nginx does not emit Bad Gateway HTML."
             ),
             "content": {
                 "application/json": {
@@ -1727,19 +1728,23 @@ def _paths(webhook_path: str) -> dict[str, Any]:
             "get": {
                 "tags": ["Health"],
                 "summary": "Proxy Farm Agent health",
-                "description": "Calls Farm `GET /agent/health` with `FARM_AGENT_API_TOKEN` (server-side).",
+                "description": (
+                    "Serves the in-memory Farm `GET /agent/health` snapshot (refreshed in the "
+                    "background). Does not block on Tailscale. HTTP 200 even when `farm.ok` is "
+                    "false so nginx does not replace the JSON with a 502 Bad Gateway page. "
+                    "Live Tailscale failures with no snapshot are 503 JSON."
+                ),
                 "responses": {
                     "200": {
-                        "description": "Farm status wrapped",
+                        "description": "VPS wrapper; `ok` follows Farm health (`farm.ok`)",
                         "content": {
                             "application/json": {
                                 "schema": {"$ref": "#/components/schemas/FarmStatusResponse"},
                             }
                         },
                     },
-                    "502": {"$ref": "#/components/responses/FarmUnreachable"},
                     "503": {
-                        "description": "Farm Agent URL/token not configured",
+                        "description": "Farm Agent URL/token not configured, or live fetch failed with no snapshot",
                         "content": {
                             "application/json": {
                                 "schema": {"$ref": "#/components/schemas/ErrorResponse"},

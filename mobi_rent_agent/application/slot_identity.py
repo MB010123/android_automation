@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from domain.farm import FarmSlotState, ISOLATED_PROTOTYPE_SERIALS
+from domain.farm import FarmSlotState, ISOLATED_PROTOTYPE_SERIALS, MAX_FARM_SLOT_ID
 from infrastructure.redact import redact_serial
 
 
@@ -108,8 +108,6 @@ def farm_slot_entries(
     offline = {int(s) for s in (offline_slots or set())}
     slots: list[dict[str, Any]] = []
     for bay, serial in sorted((int(k), str(v).strip()) for k, v in slot_map.items()):
-        if not serial:
-            continue
         if adb_states is not None:
             state = str(adb_states.get(serial) or "missing")
         elif bay in offline:
@@ -157,32 +155,56 @@ def overlay_farm_slot_identity(
     farm: dict[str, Any],
     slot_map: Mapping[int, str] | None,
 ) -> dict[str, Any]:
-    """Ensure Farm health JSON includes integer slot_id + serial per mapped bay."""
+    """Merge Farm health bays with an optional VPS slot_map overlay.
+
+    Live ``mapped_slots`` / ``slots`` from the Farm PC win. A stale VPS
+    ``slot_map.json`` (for example 1–21) must not hide later boxes.
+    """
     body = dict(farm)
-    existing = body.get("slots")
-    if isinstance(existing, list) and existing:
-        return body
     mapped: dict[int, str] = {}
     for key, value in (slot_map or {}).items():
         try:
-            mapped[int(key)] = str(value).strip()
+            bay = int(key)
+            serial = str(value).strip()
         except (TypeError, ValueError):
             continue
-    if not mapped:
-        raw = body.get("mapped_slots") or []
-        if isinstance(raw, list):
-            for item in raw:
-                try:
-                    mapped[int(item)] = ""
-                except (TypeError, ValueError):
-                    continue
+        if 1 <= bay <= MAX_FARM_SLOT_ID and serial:
+            mapped[bay] = serial
+    existing = body.get("slots")
+    if isinstance(existing, list):
+        for item in existing:
+            if not isinstance(item, Mapping):
+                continue
+            try:
+                bay = int(item.get("slot_id"))
+            except (TypeError, ValueError):
+                continue
+            if not 1 <= bay <= MAX_FARM_SLOT_ID:
+                continue
+            serial = str(item.get("serial") or "").strip()
+            if serial:
+                mapped[bay] = serial
+            else:
+                mapped.setdefault(bay, "")
+    raw_mapped = body.get("mapped_slots") or []
+    if isinstance(raw_mapped, (list, tuple, set)):
+        for item in raw_mapped:
+            try:
+                bay = int(item)
+            except (TypeError, ValueError):
+                continue
+            if 1 <= bay <= MAX_FARM_SLOT_ID:
+                mapped.setdefault(bay, "")
     offline_raw = body.get("offline_slots") or []
     offline: set[int] = set()
-    if isinstance(offline_raw, list):
+    if isinstance(offline_raw, (list, tuple, set)):
         for item in offline_raw:
             try:
                 offline.add(int(item))
             except (TypeError, ValueError):
                 continue
     body["slots"] = farm_slot_entries(mapped, offline_slots=offline)
+    if mapped:
+        body["mapped_slots"] = sorted(mapped)
+        body["slot_count"] = len(mapped)
     return body

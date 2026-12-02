@@ -118,16 +118,21 @@ Point VoidFix dashboard webhook to:
 
 `https://<your-domain>/voidfix/inbound`
 
-nginx example:
+nginx example (canonical file: `config/deploy/nginx-api.loanerphones.com.conf`):
 
 ```nginx
-location /voidfix/inbound {
+# /health and /farm/status MUST use the same 127.0.0.1:8080 upstream.
+# Do not proxy /farm/ to Tailscale :8790 — that yields nginx 502 while /health is 200.
+location / {
     proxy_pass http://127.0.0.1:8080;
+    proxy_http_version 1.1;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-Proto $scheme;
-}
-location /health {
-    proxy_pass http://127.0.0.1:8080;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_connect_timeout 5s;
+    proxy_send_timeout 60s;
+    proxy_read_timeout 60s;
+    proxy_intercept_errors off;
 }
 ```
 
