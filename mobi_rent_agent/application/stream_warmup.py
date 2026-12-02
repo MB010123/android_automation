@@ -19,8 +19,8 @@ from application.device_stream_wake import request_device_stream_wake
 logger = logging.getLogger("vps_backend.stream_warmup")
 
 MJPEG_CHUNK_SIZE = 4096
-PRIME_WAIT_SECONDS = 5.0
-PRIME_TTL_SECONDS = 15.0
+PRIME_WAIT_SECONDS = 12.0
+PRIME_TTL_SECONDS = 20.0
 
 
 class PrimedMjpeg:
@@ -186,12 +186,21 @@ def start_stream_warmup(
     platform_password: str,
     after: Callable[[], None] | None = None,
 ) -> None:
-    """Wake + prime immediately; run slow Farm prepare/lockdown after first JPEG."""
+    """Wake + Farm prepare first, then open GADS MJPEG.
+
+    Running ADB prepare *after* the primed stream is cached kills the GADS
+    capture on every bay (session opens, picture feed ends in a few seconds).
+    """
     primer.begin(device_id)
 
     def work() -> None:
         try:
             request_device_stream_wake(farm, int(slot_id))
+            if after is not None:
+                try:
+                    after()
+                except Exception:
+                    logger.warning("stream_warmup_after_failed slot=%s", slot_id)
             primer.prime_from_platform(
                 platform,
                 device_id=device_id,
@@ -201,11 +210,5 @@ def start_stream_warmup(
         except Exception:
             logger.warning("stream_warmup_failed slot=%s", slot_id)
             primer.fail(device_id)
-        if after is None:
-            return
-        try:
-            after()
-        except Exception:
-            logger.warning("stream_warmup_after_failed slot=%s", slot_id)
 
     background(work)

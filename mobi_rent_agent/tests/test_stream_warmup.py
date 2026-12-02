@@ -144,6 +144,36 @@ def test_primer_handoff_returns_first_chunk_without_second_open():
     )
     assert ran == ["after"]
     assert [c[0] for c in platform.calls] == ["stream"]
+
+
+def test_warmup_runs_prepare_before_opening_gads_stream():
+    platform = FakePlatform()
+    primer = MjpegPrimeCache()
+    order: list[str] = []
+
+    class OrderedFarm(FakeFarm):
+        def run_task(self, **kwargs):
+            order.append("farm")
+            return super().run_task(**kwargs)
+
+    class OrderedPlatform(FakePlatform):
+        def open_mjpeg_stream(self, **kwargs):
+            order.append("gads")
+            return super().open_mjpeg_stream(**kwargs)
+
+    plat = OrderedPlatform()
+    start_stream_warmup(
+        primer=primer,
+        background=lambda fn: fn(),
+        farm=OrderedFarm(),
+        platform=plat,
+        slot_id=1,
+        device_id=SLOT1_SERIAL,
+        platform_username=GADS_HUB_ADMIN_USERNAME,
+        platform_password="",
+        after=lambda: order.append("prepare"),
+    )
+    assert order == ["farm", "prepare", "gads"]
     primed = primer.take(SLOT1_SERIAL, wait_seconds=0)
     assert isinstance(primed, PrimedMjpeg)
     assert primed.status_code == 200

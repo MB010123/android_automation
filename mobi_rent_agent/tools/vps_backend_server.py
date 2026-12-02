@@ -808,6 +808,9 @@ class Handler(BaseHTTPRequestHandler):
                 if piece:
                     first = bytes(piece)
                     break
+            if not first:
+                self._send_json(502, error_body("gads_unavailable"))
+                return
             declared = ""
             if hasattr(headers, "get"):
                 declared = str(headers.get("Content-Type") or "")
