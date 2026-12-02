@@ -101,7 +101,7 @@ def test_gads_client_posts_global_and_device_stream_settings():
     assert device_body == {"jpeg_quality": 60, "target_fps": 12, "scaling_factor": 50}
 
 
-def test_stream_wake_task_clears_stale_forwards_and_restarts_gads_stream():
+def test_stream_wake_task_starts_gads_mjpeg_capture_activity():
     assert DEVICE_STREAM_WAKE_TASK in SUPPORTED_TASK_TYPES
     request = parse_farm_task_body(
         {"job_id": "w1", "type": "device_stream_wake", "farm_slot_id": 21, "payload": {}}
@@ -115,13 +115,9 @@ def test_stream_wake_task_clears_stale_forwards_and_restarts_gads_stream():
     )
     assert result.ok is True
     assert result.details is not None
-    assert result.details["forwards_cleared"] is True
-    assert result.details["stream_restarted"] is True
+    assert result.details["stream_started"] is True
     serial = "RFCNB056WEV"
     assert runner.calls == [
-        (serial, ["forward", "--remove-all"]),
-        (serial, ["reverse", "--remove-all"]),
-        (serial, ["shell", "am", "force-stop", "com.gads.settings"]),
         (serial, ["shell", "am", "start", "-n", GADS_STREAM_COMPONENT]),
         (serial, ["shell", "input", "keyevent", "224"]),
     ]

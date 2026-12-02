@@ -20,8 +20,10 @@ DEVICE_STREAM_WAKE_TASK = "device_stream_wake"
 WAKE_ADB_TIMEOUT_SECONDS = 5.0
 STREAM_WAKE_JOB_TIMEOUT_SECONDS = 20.0
 KEYCODE_WAKEUP = "224"
-GADS_SETTINGS_PACKAGE = "com.gads.settings"
-GADS_STREAM_COMPONENT = "com.gads.settings/.MjpegScreenCapture"
+# Real GADS-stream capture activity (provider/devices/android.go).
+GADS_STREAM_COMPONENT = (
+    "com.gads.settings/com.shamanec.settings.streaming.MjpegScreenCaptureActivity"
+)
 
 
 def _run_adb(
@@ -82,12 +84,8 @@ def run_device_stream_wake(
         "serial": serial,
         "command_runner": command_runner,
     }
-    forwards_cleared = _try_adb(args=["forward", "--remove-all"], **common)
-    _try_adb(args=["reverse", "--remove-all"], **common)
-    stream_stopped = _try_adb(
-        args=["shell", "am", "force-stop", GADS_SETTINGS_PACKAGE],
-        **common,
-    )
+    # Do not adb forward --remove-all here: GADS Hub still dials the
+    # stored localhost stream port. Clearing forwards makes every bay empty.
     stream_started = _try_adb(
         args=["shell", "am", "start", "-n", GADS_STREAM_COMPONENT],
         **common,
@@ -100,17 +98,17 @@ def run_device_stream_wake(
             command_runner=command_runner,
         )
     except (AdbCommandError, OSError, subprocess.TimeoutExpired) as exc:
-        logger.info(
-            "device_stream_wake_failed slot=%s err=%s",
-            request.farm_slot_id,
-            exc.__class__.__name__,
-        )
-        return FarmTaskResult(ok=False, http_status=422, error="wake_failed")
+        if not stream_started:
+            logger.info(
+                "device_stream_wake_failed slot=%s err=%s",
+                request.farm_slot_id,
+                exc.__class__.__name__,
+            )
+            return FarmTaskResult(ok=False, http_status=422, error="wake_failed")
     logger.info(
-        "device_stream_wake_ok slot=%s forwards_cleared=%s stream_restarted=%s",
+        "device_stream_wake_ok slot=%s stream_started=%s",
         request.farm_slot_id,
-        forwards_cleared,
-        stream_stopped and stream_started,
+        stream_started,
     )
     return FarmTaskResult(
         ok=True,
@@ -118,8 +116,7 @@ def run_device_stream_wake(
         details={
             "woke": True,
             "keyevent": int(KEYCODE_WAKEUP),
-            "forwards_cleared": forwards_cleared,
-            "stream_restarted": bool(stream_stopped and stream_started),
+            "stream_started": bool(stream_started),
         },
     )
 
